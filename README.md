@@ -4,6 +4,8 @@ Give an AI agent a narrow, revocable, expiring permission to act for you on Gno.
 
 AI agents are starting to hold keys and spend money. Handing an agent your own key gives it everything. Agent Permit is a Gno realm that sits between you and the agent: you deposit GNOT and grant the agent a permit with hard limits, and the realm enforces those limits on every call.
 
+**Demo video (2:27):** https://youtu.be/Xi41YfF_M1A · **Live on testnet:** [onyx-1 realm](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit)
+
 ## What a permit controls
 
 | Limit | Meaning |
