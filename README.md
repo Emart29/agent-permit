@@ -76,4 +76,6 @@ The CI workflow in `.github/workflows/test.yml` does the same with a pinned gno 
 
 ## Status
 
-Built for the Gnome Tavern hackathon (Gno.land, 2026). Testnet deployment, demo agent and video: in progress.
+Built for the Gnome Tavern hackathon (Gno.land, 2026).
+
+Live on the onyx-1 testnet: [gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit). Permit 1 there is the demo run above: [its audit log](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit:permit/1).
