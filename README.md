@@ -44,6 +44,26 @@ Anyone, including other realms:
 
 Gno session keys limit which messages a key may send and until when. Agent Permit adds what an owner needs to trust an agent with money: GNOT budgets and per-action caps, a recipient allow-list, rate limits, instant revocation, a public audit log that includes denied attempts, and an `Allowed()` check other realms can call.
 
+## Demo
+
+`demo/agent.py` runs the whole story on a chain through `gnokey`: the owner deposits 3 GNOT and grants a shopping agent a 1 GNOT permit (0.5 GNOT per purchase, one trusted shop, 4 purchases per 50 blocks); the agent works through its list; the owner revokes; the agent tries again. Output from a local node:
+
+```
+3. Agent (built-in planner) works through its shopping list
+   ALLOWED  rice 5kg     0.40 GNOT
+   ALLOWED  eggs x30     0.30 GNOT
+   DENIED   new phone    0.90 GNOT  -> over per-action cap
+   DENIED   gift card    0.20 GNOT  -> recipient not allowed
+   ALLOWED  cooking oil  0.25 GNOT
+
+4. Owner revokes the permit
+   agent tries again: DENIED -> revoked
+```
+
+The agent's choices come from a built-in planner by default. Set `AGENT_LLM_URL` (any OpenAI-compatible chat endpoint, e.g. a local llama.cpp or Ollama server) and `AGENT_LLM_MODEL` to let a language model decide what to buy; the permit enforces the same limits either way.
+
+Deploy under your own address namespace with `demo/deploy.sh` (see the header for the environment variables).
+
 ## Run the tests
 
 ```bash

@@ -2,6 +2,7 @@ package agentpermit
 
 import (
 	"chain/runtime"
+	"chain/runtime/unsafe"
 	"strconv"
 	"strings"
 )
@@ -23,7 +24,7 @@ func Render(path string) string {
 	case strings.HasPrefix(path, "agent/"):
 		return renderList("Permits held by agent", byAgent, strings.TrimPrefix(path, "agent/"))
 	}
-	return "# Not found\n\n[Back](/r/nche/agentpermit)"
+	return "# Not found\n\n[Back]("+base()+")"
 }
 
 func renderHome() string {
@@ -44,7 +45,7 @@ func renderHome() string {
 	n := 0
 	permits.ReverseIterate("", "", func(_ string, v any) bool {
 		p := v.(*Permit)
-		b.WriteString("| [" + p.ID + "](/r/nche/agentpermit:permit/" + p.ID + ") | " + esc(p.Label) + " | " + short(p.Agent) + " | " + status(p) + " | " + gnot(p.Spent) + " / " + gnot(p.Budget) + " |\n")
+		b.WriteString("| [" + p.ID + "](" + base() + ":permit/" + p.ID + ") | " + esc(p.Label) + " | " + short(p.Agent) + " | " + status(p) + " | " + gnot(p.Spent) + " / " + gnot(p.Budget) + " |\n")
 		n++
 		return n >= 20
 	})
@@ -57,15 +58,15 @@ func renderHome() string {
 func renderPermit(id string) string {
 	v, ok := permits.Get(id).(*Permit)
 	if !ok || v == nil {
-		return "# Permit not found\n\n[Back](/r/nche/agentpermit)"
+		return "# Permit not found\n\n[Back]("+base()+")"
 	}
 	p := v
 	var b strings.Builder
 	b.WriteString("# Permit " + p.ID + ": " + esc(p.Label) + "\n\n")
 	b.WriteString("**Status:** " + status(p) + "\n\n")
 	b.WriteString("| | |\n|---|---|\n")
-	b.WriteString("| Owner | [" + short(p.Owner) + "](/r/nche/agentpermit:owner/" + p.Owner.String() + ") |\n")
-	b.WriteString("| Agent | [" + short(p.Agent) + "](/r/nche/agentpermit:agent/" + p.Agent.String() + ") |\n")
+	b.WriteString("| Owner | [" + short(p.Owner) + "](" + base() + ":owner/" + p.Owner.String() + ") |\n")
+	b.WriteString("| Agent | [" + short(p.Agent) + "](" + base() + ":agent/" + p.Agent.String() + ") |\n")
 	b.WriteString("| Budget | " + gnot(p.Spent) + " spent of " + gnot(p.Budget) + " |\n")
 	b.WriteString("| Per action | up to " + gnot(p.PerAction) + " |\n")
 	rec := "any"
@@ -121,7 +122,7 @@ func renderList(title string, idx interface{ Get(string) any }, key string) stri
 	b.WriteString("| ID | Label | Status | Spent / budget |\n|---|---|---|---|\n")
 	for i := len(ids) - 1; i >= 0; i-- {
 		p := mustGet(ids[i])
-		b.WriteString("| [" + p.ID + "](/r/nche/agentpermit:permit/" + p.ID + ") | " + esc(p.Label) + " | " + status(p) + " | " + gnot(p.Spent) + " / " + gnot(p.Budget) + " |\n")
+		b.WriteString("| [" + p.ID + "](" + base() + ":permit/" + p.ID + ") | " + esc(p.Label) + " | " + status(p) + " | " + gnot(p.Spent) + " / " + gnot(p.Budget) + " |\n")
 	}
 	return b.String()
 }
@@ -163,4 +164,9 @@ func i64(n int64) string { return strconv.FormatInt(n, 10) }
 func esc(s string) string {
 	r := strings.NewReplacer("|", "\\|", "\n", " ", "[", "\\[", "]", "\\]", "<", "&lt;", ">", "&gt;")
 	return r.Replace(s)
+}
+
+// base is this realm's gnoweb path, e.g. "/r/g1.../agentpermit".
+func base() string {
+	return strings.TrimPrefix(unsafe.CurrentRealm().PkgPath(), "gno.land")
 }
