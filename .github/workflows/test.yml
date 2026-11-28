@@ -1,0 +1,28 @@
+name: gno test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      GNO_REF: 9f436b731621c782895e81897f33e265d73afef0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Install gno and fetch its standard packages
+        run: |
+          go install github.com/gnolang/gno/gnovm/cmd/gno@$GNO_REF
+          git init -q gnoroot && cd gnoroot
+          git remote add origin https://github.com/gnolang/gno.git
+          git fetch -q --depth 1 origin $GNO_REF && git checkout -q FETCH_HEAD
+      - name: Test
+        run: cd realm && GNOROOT=$GITHUB_WORKSPACE/gnoroot gno test -v .

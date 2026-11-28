@@ -1,0 +1,59 @@
+# Agent Permit
+
+Give an AI agent a narrow, revocable, expiring permission to act for you on Gno.land, and see everything it did or tried to do.
+
+AI agents are starting to hold keys and spend money. Handing an agent your own key gives it everything. Agent Permit is a Gno realm that sits between you and the agent: you deposit GNOT and grant the agent a permit with hard limits, and the realm enforces those limits on every call.
+
+## What a permit controls
+
+| Limit | Meaning |
+|---|---|
+| Budget | Total ugnot the agent may spend under this permit |
+| Per action | Maximum ugnot in a single spend |
+| Recipients | Optional allow-list of addresses the agent may pay |
+| Scopes | Named non-coin actions the agent may take, e.g. `post:gno.land/r/demo/board` |
+| Expiry | Block height after which the permit stops working |
+| Rate limit | At most N actions per M blocks |
+| Revoke | The owner can stop the permit at any time; it applies to the very next call |
+
+Every attempt is logged. When the agent tries something the permit doesn't allow, the money doesn't move and the attempt is recorded with the reason ("over per-action cap", "recipient not allowed", "rate limit", "expired", "revoked"), so the owner sees what the agent tried, not just what it did.
+
+## Functions
+
+Owner:
+- `Deposit()` with ugnot attached: fund your balance in the realm.
+- `Withdraw(amount)`: take back unspent ugnot.
+- `Grant(agent, label, budget, perAction, recipients, scopes, ttlBlocks, maxActions, windowBlocks) string`: create a permit; `recipients` and `scopes` are comma-separated (empty recipients = anyone).
+- `Revoke(id)`.
+
+Agent:
+- `Spend(id, to, amount, memo) (bool, string)`: pay from the owner's deposit if allowed; otherwise log the denial and return the reason.
+- `Act(id, scope, target, memo) (bool, string)`: record a non-coin action under a granted scope.
+
+Anyone, including other realms:
+- `Allowed(id, agent, scope) (bool, string)`: check before letting an agent act.
+- `Remaining(id) int64`, `BalanceOf(owner) int64`.
+
+## Pages (gnoweb)
+
+- `/r/<namespace>/agentpermit` overview: totals and recent permits
+- `:permit/<id>` one permit with its limits and full audit log
+- `:owner/<address>` and `:agent/<address>` lists
+
+## How it differs from Gno session keys
+
+Gno session keys limit which messages a key may send and until when. Agent Permit adds what an owner needs to trust an agent with money: GNOT budgets and per-action caps, a recipient allow-list, rate limits, instant revocation, a public audit log that includes denied attempts, and an `Allowed()` check other realms can call.
+
+## Run the tests
+
+```bash
+go install github.com/gnolang/gno/gnovm/cmd/gno@<ref>
+git clone https://github.com/gnolang/gno.git gnoroot   # standard packages
+cd realm && GNOROOT=../gnoroot gno test -v .
+```
+
+The CI workflow in `.github/workflows/test.yml` does the same with a pinned gno commit.
+
+## Status
+
+Built for the Gnome Tavern hackathon (Gno.land, 2026). Testnet deployment, demo agent and video: in progress.
