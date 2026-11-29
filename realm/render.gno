@@ -40,6 +40,15 @@ func renderHome() string {
 		return false
 	})
 	b.WriteString("| " + strconv.Itoa(permits.Size()) + " | " + strconv.Itoa(active) + " | " + gnot(totalSpent) + " | " + strconv.Itoa(totalDeny) + " |\n\n")
+	h := base() + "$help&func="
+	b.WriteString("## Get started\n\n")
+	b.WriteString("1. [Deposit GNOT](" + h + "Deposit) that your agents may spend (send ugnot with the call).\n")
+	b.WriteString("2. Grant a permit in one click:\n")
+	b.WriteString("   - [Allowance](" + h + "GrantAllowance): up to N GNOT per window, e.g. per day\n")
+	b.WriteString("   - [One-time payment](" + h + "GrantOneTime): one payment to one recipient\n")
+	b.WriteString("   - [Subscription](" + h + "GrantSubscription): a fixed amount to one recipient once per period\n")
+	b.WriteString("   - [Custom](" + h + "Grant): every limit and scope\n")
+	b.WriteString("3. Give the permit id to your agent. It calls [Spend](" + h + "Spend) or [Act](" + h + "Act); apps call `Record`.\n\n")
 	b.WriteString("## Recent permits\n\n")
 	b.WriteString("| ID | Label | Agent | Status | Spent / budget |\n|---|---|---|---|---|\n")
 	n := 0
@@ -87,8 +96,16 @@ func renderPermit(id string) string {
 	if p.MaxActions > 0 {
 		b.WriteString("| Rate limit | " + strconv.Itoa(p.MaxActions) + " actions per " + i64(p.WindowBlocks) + " blocks |\n")
 	}
+	if p.WindowSpend > 0 {
+		b.WriteString("| Window cap | " + gnot(p.WindowSpend) + " per " + i64(p.WindowBlocks) + " blocks |\n")
+	}
 	if p.Revoked {
 		b.WriteString("| Revoked at | block " + i64(p.RevokedAt) + " |\n")
+	}
+	h := base() + "$help&func="
+	if !p.Revoked {
+		b.WriteString("\n**Owner:** [Revoke now](" + h + "Revoke&id=" + p.ID + ") · [Top up deposit](" + h + "Deposit) · [Withdraw](" + h + "Withdraw)  \n")
+		b.WriteString("**Agent:** [Spend](" + h + "Spend&id=" + p.ID + ") · [Act](" + h + "Act&id=" + p.ID + ")\n")
 	}
 	b.WriteString("\n## Audit log\n\n")
 	if len(p.Log) == 0 {

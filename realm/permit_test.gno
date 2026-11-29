@@ -193,4 +193,105 @@ func TestRender(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(page, "**denied:** over per-action cap"), page)
 	uassert.True(t, strings.Contains(page, "bread \\| eggs"), page)
 	uassert.True(t, strings.Contains(Render("owner/"+owner.String()), "groceries"))
+	uassert.True(t, strings.Contains(page, "$help&func=Revoke&id="+id), page)
+	uassert.True(t, strings.Contains(home, "$help&func=GrantAllowance"), home)
+}
+
+func depositAs(cur realm, a address, amt int64) {
+	testing.SetRealm(as(a, amt))
+	Deposit(cross(cur))
+}
+
+func TestAllowancePreset(cur realm, t *testing.T) {
+	reset()
+	depositAs(cur, owner, 10_000_000)
+	testing.SetRealm(as(owner, 0))
+	id := GrantAllowance(cross(cur), agent, "daily", 1_000_000, 10, 3)
+	p := mustGet(id)
+	uassert.Equal(t, int64(3_000_000), p.Budget)
+	testing.SetRealm(as(agent, 0))
+	ok, r := Spend(cross(cur), id, shop, 600_000, "")
+	uassert.True(t, ok, r)
+	ok, r = Spend(cross(cur), id, other, 400_000, "")
+	uassert.True(t, ok, r)
+	ok, r = Spend(cross(cur), id, shop, 1, "") // window used up
+	uassert.False(t, ok)
+	uassert.Equal(t, "over 1000000 ugnot per 10 blocks", r)
+	testing.SkipHeights(10) // next window
+	ok, r = Spend(cross(cur), id, shop, 1_000_000, "")
+	uassert.True(t, ok, r)
+}
+
+func TestOneTimePreset(cur realm, t *testing.T) {
+	reset()
+	depositAs(cur, owner, 5_000_000)
+	testing.SetRealm(as(owner, 0))
+	id := GrantOneTime(cross(cur), agent, "pay invoice", shop, 2_000_000, 50)
+	testing.SetRealm(as(agent, 0))
+	ok, r := Spend(cross(cur), id, other, 2_000_000, "")
+	uassert.False(t, ok)
+	uassert.Equal(t, "recipient not allowed", r)
+	ok, r = Spend(cross(cur), id, shop, 2_000_000, "")
+	uassert.True(t, ok, r)
+	ok, r = Spend(cross(cur), id, shop, 1, "")
+	uassert.False(t, ok) // budget gone and one action per permit
+}
+
+func TestSubscriptionPreset(cur realm, t *testing.T) {
+	reset()
+	depositAs(cur, owner, 5_000_000)
+	testing.SetRealm(as(owner, 0))
+	id := GrantSubscription(cross(cur), agent, "hosting", shop, 500_000, 20, 3)
+	uassert.Equal(t, int64(1_500_000), mustGet(id).Budget)
+	testing.SetRealm(as(agent, 0))
+	ok, r := Spend(cross(cur), id, shop, 500_000, "month 1")
+	uassert.True(t, ok, r)
+	ok, r = Spend(cross(cur), id, shop, 500_000, "again too soon")
+	uassert.False(t, ok)
+	uassert.True(t, strings.HasPrefix(r, "rate limit"), r)
+	testing.SkipHeights(20)
+	ok, r = Spend(cross(cur), id, shop, 500_000, "month 2")
+	uassert.True(t, ok, r)
+	testing.SkipHeights(40) // past 3 periods
+	ok, r = Spend(cross(cur), id, shop, 500_000, "late")
+	uassert.False(t, ok)
+	uassert.Equal(t, "expired", r)
+}
+
+func TestBoundaries(cur realm, t *testing.T) {
+	id := setup(cur, t, "", "", 0, 0)
+	testing.SetRealm(as(agent, 0))
+	ok, r := Spend(cross(cur), id, shop, 0, "")
+	uassert.False(t, ok)
+	uassert.Equal(t, "amount must be positive", r)
+	ok, r = Spend(cross(cur), id, shop, 1_000_000, "exactly the cap") // == per-action cap is fine
+	uassert.True(t, ok, r)
+	testing.SkipHeights(99) // last valid block is CreatedAt+99
+	ok, r = Spend(cross(cur), id, shop, 10, "")
+	uassert.True(t, ok, r)
+	testing.SkipHeights(1)
+	ok, r = Spend(cross(cur), id, shop, 10, "")
+	uassert.Equal(t, "expired", r)
+}
+
+func TestRevokeMidWindow(cur realm, t *testing.T) {
+	id := setup(cur, t, "", "", 5, 100)
+	testing.SetRealm(as(agent, 0))
+	ok, _ := Spend(cross(cur), id, shop, 10, "")
+	uassert.True(t, ok)
+	testing.SetRealm(as(owner, 0))
+	Revoke(cross(cur), id)
+	uassert.AbortsWithMessage(t, cur, "already revoked", func() { Revoke(cross(cur), id) })
+	testing.SetRealm(as(agent, 0))
+	ok, r := Spend(cross(cur), id, shop, 10, "")
+	uassert.False(t, ok)
+	uassert.Equal(t, "revoked", r)
+}
+
+func TestRecordNeedsRealm(cur realm, t *testing.T) {
+	id := setup(cur, t, "", "claim:gno.land/r/demo/bounties", 0, 0)
+	testing.SetRealm(as(agent, 0))
+	uassert.AbortsWithMessage(t, cur, "Record is for realms; agents call Act", func() {
+		Record(cross(cur), id, "claim:gno.land/r/demo/bounties", "1", "")
+	})
 }

@@ -25,4 +25,4 @@ jobs:
           git remote add origin https://github.com/gnolang/gno.git
           git fetch -q --depth 1 origin $GNO_REF && git checkout -q FETCH_HEAD
       - name: Test
-        run: cd realm && GNOROOT=$GITHUB_WORKSPACE/gnoroot gno test -v .
+        run: GNOROOT=$GITHUB_WORKSPACE/gnoroot gno test -v ./realm ./examples/bountyboard

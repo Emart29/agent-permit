@@ -53,6 +53,7 @@ type Permit struct {
 	ExpiresAt    int64     // block height; the permit is invalid at or after it
 	MaxActions   int       // max allowed actions per window; 0 means no limit
 	WindowBlocks int64
+	WindowSpend  int64 // max ugnot spent per window; 0 means no limit
 	Revoked      bool
 	RevokedAt    int64
 	Log          []Action
@@ -114,15 +115,56 @@ func Withdraw(cur realm, amount int64) int64 {
 // allows spending only. ttlBlocks must be positive.
 func Grant(cur realm, agent address, label string, budget, perAction int64, recipients, scopes string, ttlBlocks int64, maxActions int, windowBlocks int64) string {
 	assertUserCall(cur)
-	owner := cur.Previous().Address()
+	return grant(cur.Previous().Address(), agent, label, budget, perAction, parseAddrs(recipients), parseList(scopes), ttlBlocks, maxActions, windowBlocks, 0)
+}
+
+// ---- presets: common permits in one call ----
+
+// GrantAllowance lets agent spend up to perWindow ugnot in every window of
+// windowBlocks blocks (for example a daily allowance), for `windows` windows,
+// to any recipient.
+func GrantAllowance(cur realm, agent address, label string, perWindow, windowBlocks int64, windows int64) string {
+	assertUserCall(cur)
+	if perWindow <= 0 || windowBlocks <= 0 || windows <= 0 {
+		panic("perWindow, windowBlocks and windows must be positive")
+	}
+	return grant(cur.Previous().Address(), agent, label, perWindow*windows, perWindow, nil, nil,
+		windowBlocks*windows, 0, windowBlocks, perWindow)
+}
+
+// GrantOneTime lets agent make a single payment of up to amount ugnot to `to`
+// within ttlBlocks blocks.
+func GrantOneTime(cur realm, agent address, label string, to address, amount, ttlBlocks int64) string {
+	assertUserCall(cur)
+	if !to.IsValid() {
+		panic("invalid recipient")
+	}
+	return grant(cur.Previous().Address(), agent, label, amount, amount, []address{to}, nil, ttlBlocks, 1, ttlBlocks, 0)
+}
+
+// GrantSubscription lets agent pay `to` up to amount ugnot once per
+// periodBlocks blocks, for `periods` periods.
+func GrantSubscription(cur realm, agent address, label string, to address, amount, periodBlocks, periods int64) string {
+	assertUserCall(cur)
+	if !to.IsValid() {
+		panic("invalid recipient")
+	}
+	if amount <= 0 || periodBlocks <= 0 || periods <= 0 {
+		panic("amount, periodBlocks and periods must be positive")
+	}
+	return grant(cur.Previous().Address(), agent, label, amount*periods, amount, []address{to}, nil,
+		periodBlocks*periods, 1, periodBlocks, 0)
+}
+
+func grant(owner, agent address, label string, budget, perAction int64, recipients []address, scopes []string, ttlBlocks int64, maxActions int, windowBlocks, windowSpend int64) string {
 	if !agent.IsValid() {
 		panic("invalid agent address")
 	}
 	if agent == owner {
 		panic("agent must differ from owner")
 	}
-	if budget < 0 || perAction < 0 {
-		panic("budget and per-action cap cannot be negative")
+	if budget < 0 || perAction < 0 || windowSpend < 0 {
+		panic("budget and caps cannot be negative")
 	}
 	if perAction > budget {
 		panic("per-action cap cannot exceed the budget")
@@ -130,8 +172,8 @@ func Grant(cur realm, agent address, label string, budget, perAction int64, reci
 	if ttlBlocks <= 0 {
 		panic("ttlBlocks must be positive")
 	}
-	if maxActions < 0 || windowBlocks < 0 || (maxActions > 0 && windowBlocks == 0) {
-		panic("rate limit needs maxActions > 0 and windowBlocks > 0, or both 0")
+	if maxActions < 0 || windowBlocks < 0 || ((maxActions > 0 || windowSpend > 0) && windowBlocks == 0) {
+		panic("a rate limit or window spend cap needs windowBlocks > 0")
 	}
 	if len(label) > 80 {
 		panic("label too long (max 80)")
@@ -145,12 +187,13 @@ func Grant(cur realm, agent address, label string, budget, perAction int64, reci
 		Label:        label,
 		Budget:       budget,
 		PerAction:    perAction,
-		Recipients:   parseAddrs(recipients),
-		Scopes:       parseList(scopes),
+		Recipients:   recipients,
+		Scopes:       scopes,
 		CreatedAt:    now,
 		ExpiresAt:    now + ttlBlocks,
 		MaxActions:   maxActions,
 		WindowBlocks: windowBlocks,
+		WindowSpend:  windowSpend,
 	}
 	nextID++
 	permits.Set(p.ID, p)
@@ -236,7 +279,48 @@ func Act(cur realm, id, scope, target, memo string) (bool, string) {
 	return true, ""
 }
 
+// Record lets another realm check a permit and log an action in one call, so
+// apps can build on Agent Permit. The agent is the account that signed the
+// transaction (the origin caller), and the scope must name the calling realm:
+// "<verb>:<calling realm path>", e.g. "claim:gno.land/r/me/bounties".
+// A realm can therefore only use scopes the owner granted for that realm.
+func Record(cur realm, id, scope, target, memo string) (bool, string) {
+	caller := cur.Previous()
+	if caller.IsUserCall() {
+		panic("Record is for realms; agents call Act")
+	}
+	i := strings.Index(scope, ":")
+	if i <= 0 || scope[i+1:] != caller.PkgPath() {
+		panic("scope must be <verb>:" + caller.PkgPath())
+	}
+	p := mustGet(id)
+	agent := unsafe.OriginCaller()
+	memo = clip(memo, 140)
+	target = clip(target, 140)
+	reason := ""
+	if agent != p.Agent {
+		reason = "not this permit's agent"
+	} else if reason = checkCommon(p); reason == "" && !hasScope(p, scope) {
+		reason = "scope not granted: " + scope
+	}
+	a := Action{Height: runtime.ChainHeight(), Kind: scope, Target: target, Memo: memo}
+	if reason != "" {
+		a.Reason = reason
+		p.Log = append(p.Log, a)
+		totalDeny++
+		chain.Emit("Denied", "id", id, "reason", reason)
+		return false, reason
+	}
+	a.Allowed = true
+	p.Log = append(p.Log, a)
+	chain.Emit("Act", "id", id, "scope", scope)
+	return true, ""
+}
+
 // ---- read-only checks for other realms and clients ----
+
+// OwnerOf returns the account that granted permit id.
+func OwnerOf(id string) address { return mustGet(id).Owner }
 
 // Allowed reports whether agent may act under permit id with scope right now.
 // Use scope "spend" to check spending ability in general.
@@ -305,6 +389,9 @@ func checkSpend(p *Permit, to address, amount int64) string {
 	if p.Spent+amount > p.Budget {
 		return "over budget"
 	}
+	if p.WindowSpend > 0 && spentInWindow(p, runtime.ChainHeight())+amount > p.WindowSpend {
+		return "over " + strconv.FormatInt(p.WindowSpend, 10) + " ugnot per " + strconv.FormatInt(p.WindowBlocks, 10) + " blocks"
+	}
 	if len(p.Recipients) > 0 && !containsAddr(p.Recipients, to) {
 		return "recipient not allowed"
 	}
@@ -324,6 +411,21 @@ func actionsInWindow(p *Permit, h int64) int {
 		}
 		if a.Allowed {
 			n++
+		}
+	}
+	return n
+}
+
+// spentInWindow sums allowed spends in the last WindowBlocks blocks.
+func spentInWindow(p *Permit, h int64) int64 {
+	var n int64
+	for i := len(p.Log) - 1; i >= 0; i-- {
+		a := p.Log[i]
+		if a.Height <= h-p.WindowBlocks {
+			break
+		}
+		if a.Allowed && a.Kind == "spend" {
+			n += a.Amount
 		}
 	}
 	return n

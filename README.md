@@ -4,7 +4,16 @@ Give an AI agent a narrow, revocable, expiring permission to act for you on Gno.
 
 AI agents are starting to hold keys and spend money. Handing an agent your own key gives it everything. Agent Permit is a Gno realm that sits between you and the agent: you deposit GNOT and grant the agent a permit with hard limits, and the realm enforces those limits on every call.
 
-**Demo video (2:27):** https://youtu.be/Xi41YfF_M1A · **Live on testnet:** [onyx-1 realm](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit)
+**Demo video (2:27):** https://youtu.be/Xi41YfF_M1A · **Live on testnet (current):** [agentpermit/v2](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit/v2) and the example app [bountyboard/v1](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/bountyboard/v1) · v1 from the video: [agentpermit](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit)
+
+## New since the demo video (v2)
+
+- **Apps can build on it:** `Record(id, scope, target, memo)` lets another realm check a permit and write to its audit log in one call. The scope must name the calling realm, so a realm can only use permissions granted for it. Example: [bounty board](examples/bountyboard/board.gno).
+- **Bounty board example:** anyone posts a bounty with GNOT in escrow; an agent claims it through its permit; on approval the reward goes to the agent's **owner**, not the agent's wallet. [Live bounty 1](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/bountyboard/v1:1), claimed under [permit 2](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit/v2:permit/2).
+- **One-click presets:** `GrantAllowance` (up to N GNOT per window, e.g. per day), `GrantOneTime` (one payment to one recipient), `GrantSubscription` (a fixed amount to one recipient once per period).
+- **Per-window spending cap** (`WindowSpend`): limits GNOT per window, not just the number of actions. [Permit 3](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit/v2:permit/3) shows it on testnet: 0.3 GNOT allowed, a second 0.3 GNOT in the same window denied, then denied again after revoke.
+- **Action links on every page:** Revoke now, Top up, Withdraw, Spend and the presets open a prefilled transaction form in gnoweb (sign with Adena).
+- **Threat model, gas table** (below) and 22 tests (was 12).
 
 ## What a permit controls
 
@@ -16,6 +25,7 @@ AI agents are starting to hold keys and spend money. Handing an agent your own k
 | Scopes | Named non-coin actions the agent may take, e.g. `post:gno.land/r/demo/board` |
 | Expiry | Block height after which the permit stops working |
 | Rate limit | At most N actions per M blocks |
+| Window cap | At most N ugnot spent per M blocks (allowance) |
 | Revoke | The owner can stop the permit at any time; it applies to the very next call |
 
 Every attempt is logged. When the agent tries something the permit doesn't allow, the money doesn't move and the attempt is recorded with the reason ("over per-action cap", "recipient not allowed", "rate limit", "expired", "revoked"), so the owner sees what the agent tried, not just what it did.
@@ -27,6 +37,7 @@ Owner:
 - `Withdraw(amount)`: take back unspent ugnot.
 - `Grant(agent, label, budget, perAction, recipients, scopes, ttlBlocks, maxActions, windowBlocks) string`: create a permit; `recipients` and `scopes` are comma-separated (empty recipients = anyone).
 - `Revoke(id)`.
+- Presets: `GrantAllowance(agent, label, perWindow, windowBlocks, windows)`, `GrantOneTime(agent, label, to, amount, ttlBlocks)`, `GrantSubscription(agent, label, to, amount, periodBlocks, periods)`.
 
 Agent:
 - `Spend(id, to, amount, memo) (bool, string)`: pay from the owner's deposit if allowed; otherwise log the denial and return the reason.
@@ -34,13 +45,43 @@ Agent:
 
 Anyone, including other realms:
 - `Allowed(id, agent, scope) (bool, string)`: check before letting an agent act.
-- `Remaining(id) int64`, `BalanceOf(owner) int64`.
+- `Remaining(id) int64`, `BalanceOf(owner) int64`, `OwnerOf(id) address`.
+
+Other realms (apps):
+- `Record(id, scope, target, memo) (bool, string)`: check the permit of the transaction's signer and log the action. `scope` must be `<verb>:<calling realm path>`, so a realm can only use scopes the owner granted for that realm, and a user can't call it directly (agents use `Act`).
 
 ## Pages (gnoweb)
 
 - `/r/<namespace>/agentpermit` overview: totals and recent permits
 - `:permit/<id>` one permit with its limits and full audit log
 - `:owner/<address>` and `:agent/<address>` lists
+
+## Threat model
+
+| Threat | What stops it |
+|---|---|
+| Agent overspends | Budget, per-action cap and per-window cap are checked before any coin moves; the owner's deposit is the most it can ever reach. |
+| Agent pays the wrong party | Recipient allow-list (presets for one-time and subscription payments lock the recipient). |
+| Agent loops or is hijacked by a prompt | Rate limit and window cap bound damage per window; the owner revokes and it applies to the next call. |
+| Someone else uses the permit | `Spend`/`Act` require the caller to be the permit's agent; `Record` uses the transaction signer. |
+| A malicious realm abuses `Record` | The scope must name the calling realm, so realm X can only use scopes granted for X; `Record` refuses direct user calls. |
+| Owner can't see what happened | Every attempt, allowed or denied, is logged on chain with the reason; gnoweb pages are public. |
+| Reentrancy / partial updates | State is updated before coins are sent, and only `ugnot` deposits are accepted. |
+| Markdown injection in labels or memos | User text is escaped before rendering. |
+
+Not covered: the agent's own key can still be stolen (revoke the permit), and limits are in ugnot only.
+
+## Gas (onyx-1, measured)
+
+| Call | Gas used |
+|---|---|
+| `Deposit` | 4.7 M |
+| `Grant` (custom, one scope) | 6.8 M |
+| `GrantAllowance` | 5.2–6.5 M |
+| `Spend` allowed | 6.7–6.9 M |
+| `Spend` denied (logged) | 5.4–5.6 M |
+| `Revoke` | 4.1–4.3 M |
+| Bounty board `Post` / `Claim` (with `Record`) / `Approve` | 4.3 M / 6.6 M / 5.9 M |
 
 ## How it differs from Gno session keys
 
@@ -71,7 +112,7 @@ Deploy under your own address namespace with `demo/deploy.sh` (see the header fo
 ```bash
 go install github.com/gnolang/gno/gnovm/cmd/gno@<ref>
 git clone https://github.com/gnolang/gno.git gnoroot   # standard packages
-cd realm && GNOROOT=../gnoroot gno test -v .
+GNOROOT=$PWD/gnoroot gno test -v ./realm ./examples/bountyboard   # gnowork.toml makes the board find the realm
 ```
 
 The CI workflow in `.github/workflows/test.yml` does the same with a pinned gno commit.
@@ -80,4 +121,4 @@ The CI workflow in `.github/workflows/test.yml` does the same with a pinned gno 
 
 Built for the Gnome Tavern hackathon (Gno.land, 2026).
 
-Live on the onyx-1 testnet: [gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit). Permit 1 there is the demo run above: [its audit log](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit:permit/1).
+Current version on onyx-1: [agentpermit/v2](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit/v2) with [bountyboard/v1](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/bountyboard/v1). The video's version: [gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit). Permit 1 there is the demo run above: [its audit log](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit:permit/1).
