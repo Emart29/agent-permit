@@ -13,7 +13,7 @@ AI agents are starting to hold keys and spend money. Handing an agent your own k
 - **One-click presets:** `GrantAllowance` (up to N GNOT per window, e.g. per day), `GrantOneTime` (one payment to one recipient), `GrantSubscription` (a fixed amount to one recipient once per period).
 - **Per-window spending cap** (`WindowSpend`): limits GNOT per window, not just the number of actions. [Permit 3](https://onyx.testnets.gno.land/r/g1uff0jjx9ce4rn5csckda3qqrzeuy4dafjryezc/agentpermit/v2:permit/3) shows it on testnet: 0.3 GNOT allowed, a second 0.3 GNOT in the same window denied, then denied again after revoke.
 - **Action links on every page:** Revoke now, Top up, Withdraw, Spend and the presets open a prefilled transaction form in gnoweb (sign with Adena).
-- **Threat model, gas table** (below) and 22 tests (was 12).
+- **Threat model, gas table** (below) and 21 tests (was 12).
 
 ## What a permit controls
 
